@@ -130,6 +130,11 @@
         <option value="7">Period 7</option>
       </select>
       <select id="f-genre" onchange="renderLibrary()"><option value="all">All Genres</option></select>
+      <select id="f-sort" onchange="renderLibrary()">
+        <option value="newest">Sort: Newest first</option>
+        <option value="oldest">Sort: Oldest first</option>
+        <option value="rating">Sort: Highest rated</option>
+      </select>
     </div>
   </div>
 </header>
@@ -243,50 +248,6 @@ function dbRequest(path, opts){
   });
 }
 
-/* ============ seed demo games ============ */
-var SEED_GAMES = [
-  { id:'neon-snake', type:'builtin', gameKey:'snake', title:'Neon Snake', creator:'Demo Game', partner:'',
-    period:1, genre:'Action', version:'1.2', emoji:'🐍', color:'#14532d',
-    desc:'The classic snake game with a neon twist. Eat the glowing orbs to grow — just don\'t bite yourself or hit the wall!',
-    howto:'Use the arrow keys (or the on-screen buttons) to steer the snake. Eat food to grow longer and score. The game speeds up as you grow. Press Start to play.',
-    seedRatings:[5,5,4,5,4],
-    seedComments:[
-      {name:'Alex R.', text:'Super smooth. The speed-up at 10 points is intense!', ts:1763000000000},
-      {name:'Jordan M.', text:'Love the neon look. One suggestion: add a pause button.', ts:1763100000000}
-    ],
-    seedUpdates:[
-      {version:'1.2', text:'Snake now speeds up as it grows. Added on-screen controls for trackpads.', ts:1762900000000},
-      {version:'1.0', text:'First release!', ts:1762000000000}
-    ] },
-  { id:'coin-catch', type:'builtin', gameKey:'coin', title:'Coin Catch', creator:'Demo Game', partner:'',
-    period:7, genre:'Action', version:'1.1', emoji:'🪙', color:'#854d0e',
-    desc:'Coins are raining down! Slide your basket to catch as many as you can in 30 seconds. Gold coins are worth more — watch out, they fall faster.',
-    howto:'Move the basket with your mouse, or use the left and right arrow keys. Catch coins before they hit the ground. You have 30 seconds — press Start when ready.',
-    seedRatings:[4,5,4,4],
-    seedComments:[
-      {name:'Sam T.', text:'The gold coins are a great touch, they really change your strategy.', ts:1763000000000},
-      {name:'Riley K.', text:'Fun! One suggestion: make the basket a tiny bit wider.', ts:1763150000000}
-    ],
-    seedUpdates:[
-      {version:'1.1', text:'Added gold coins worth 5 points.', ts:1762950000000},
-      {version:'1.0', text:'First release!', ts:1762100000000}
-    ] },
-  { id:'dragon-clicker', type:'builtin', gameKey:'dragon', title:'Dragon Clicker', creator:'Demo Game', partner:'',
-    period:1, genre:'Clicker', version:'1.3', emoji:'🐉', color:'#7f1d1d',
-    desc:'Click the dragon to earn gold coins, then spend them on upgrades. Buy auto-clickers that earn while you watch, and multipliers that make every click worth more.',
-    howto:'Click the dragon to earn coins. Spend coins in the shop: Auto-Clicker earns coins every second, Multiplier makes each click (and each auto-click) worth more. Press Play to start.',
-    seedRatings:[5,4,5,5,4,5],
-    seedComments:[
-      {name:'Casey L.', text:'I got to 1,000 coins in one class period. The multiplier is the way to go.', ts:1763050000000},
-      {name:'Devon P.', text:'Really addictive. One suggestion: add a third upgrade, like a golden dragon.', ts:1763200000000}
-    ],
-    seedUpdates:[
-      {version:'1.3', text:'Balanced upgrade prices so the late game lasts longer.', ts:1762980000000},
-      {version:'1.1', text:'Added the Multiplier upgrade.', ts:1762500000000},
-      {version:'1.0', text:'First release!', ts:1762200000000}
-    ] }
-];
-
 /* ============ game collection ============ */
 function getSubmissions(){ return store.get('ca_submissions', []); }
 function saveSubmissions(list){ store.set('ca_submissions', list); }
@@ -321,13 +282,13 @@ function allSubmissions(){
 }
 function gameFromSub(s){
   return { id:'sub-' + s.id, type:'custom', code:s.code, hosted:s.hosted || '', title:s.title, creator:s.name,
-    partner:s.partner || '', period:s.period, genre:s.genre, version:s.version || '1.0',
+    partner:s.partner || '', period:s.period, genre:s.genre, version:s.version || '1.0', ts:s.ts || 0,
     emoji:s.emoji, color:s.color, coverImg:s.coverImg || '', desc:s.desc, howto:s.howto,
     seedRatings:[], seedComments:[],
     seedUpdates: s.whatsnew ? [{version:s.version || '1.0', text:s.whatsnew, ts:s.ts}] : [{version:s.version || '1.0', text:'First release!', ts:s.ts}] };
 }
 function getGames(){
-  var games = SEED_GAMES.slice();
+  var games = [];
   allSubmissions().forEach(function(s){
     if(s.status === 'approved') games.push(gameFromSub(s));
   });
@@ -480,8 +441,14 @@ function renderLibrary(){
   genreSel.innerHTML = '<option value="all">All Genres</option>' + genres.map(function(g){
     return '<option value="' + esc(g) + '"' + (g === curGenre ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('');
 
-  // featured = first game
+  // featured = newest game
   var f = games[0];
+  if(!f){
+    document.getElementById('featured').innerHTML = '<p class="muted">No games in the library yet \u2014 be the first to submit one!</p>';
+    document.getElementById('game-grid').innerHTML = '';
+    document.getElementById('no-results').style.display = 'none';
+    return;
+  }
   var fr = ratingsFor(f);
   document.getElementById('featured').innerHTML =
     '<div class="featured" style="border-color:var(--gold);">' +
@@ -504,6 +471,17 @@ function renderLibrary(){
     if(gen !== 'all' && g.genre !== gen) return false;
     if(q && (g.title + ' ' + g.creator + ' ' + g.desc + ' ' + g.genre).toLowerCase().indexOf(q) === -1) return false;
     return true;
+  });
+  var sortBy = (document.getElementById('f-sort') || {}).value || 'newest';
+  shown.sort(function(a, b){
+    if(sortBy === 'oldest') return (a.ts || 0) - (b.ts || 0);
+    if(sortBy === 'rating'){
+      var ra = ratingsFor(a), rb = ratingsFor(b);
+      var d = avgOf(rb) - avgOf(ra);
+      if(d) return d;
+      if(rb.length !== ra.length) return rb.length - ra.length;
+    }
+    return (b.ts || 0) - (a.ts || 0);
   });
   document.getElementById('no-results').style.display = shown.length ? 'none' : 'block';
   document.getElementById('game-grid').innerHTML = shown.map(function(g){
@@ -712,9 +690,6 @@ function startGame(){
     else { frame.srcdoc = g.code || '<p>No code was included with this game.</p>'; }
     p.querySelector('.player-box').appendChild(frame);
   }
-  else if(g.gameKey === 'snake') launchSnake(p);
-  else if(g.gameKey === 'coin') launchCoin(p);
-  else if(g.gameKey === 'dragon') launchDragon(p);
   var box = p.querySelector('.player-box');
   if(box && !box.querySelector('.fs-btn')){
     var fb = document.createElement('button');
@@ -728,212 +703,6 @@ function startGame(){
     hint.textContent = 'Tip: press Esc to leave full screen. Mouse-aim games lock the mouse while you play.';
     box.appendChild(hint);
   }
-}
-</script>
-<script>
-/* ============ GAME 1: Neon Snake ============ */
-function launchSnake(container){
-  container.innerHTML = '<div class="player-box">' +
-    '<div class="score-line">Score: <span id="sn-score">0</span> &nbsp;·&nbsp; Length: <span id="sn-len">3</span></div>' +
-    '<canvas class="game" id="sn-canvas" width="400" height="400"></canvas>' +
-    '<div class="ctl-row"><button class="btn btn-primary" id="sn-start">▶ Start</button><button class="btn" id="sn-reset">↺ Restart</button></div>' +
-    '<div class="ctl-row"><button class="ctl-btn" data-d="up">⬆</button></div>' +
-    '<div class="ctl-row"><button class="ctl-btn" data-d="left">⬅</button><button class="ctl-btn" data-d="down">⬇</button><button class="ctl-btn" data-d="right">➡</button></div>' +
-    '<p class="muted" style="margin-top:8px;">Arrow keys work too. Don\'t hit the wall or yourself!</p></div>';
-  var cv = document.getElementById('sn-canvas'), ctx = cv.getContext('2d');
-  var CELL = 20, N = 20;
-  var snake, dir, nextDir, food, score, timer = null, speed, dead = false;
-  function reset(){
-    snake = [{x:9,y:10},{x:8,y:10},{x:7,y:10}];
-    dir = {x:1,y:0}; nextDir = dir; score = 0; speed = 150; dead = false;
-    placeFood(); draw(); updateHud();
-  }
-  function placeFood(){
-    do { food = {x:Math.floor(Math.random()*N), y:Math.floor(Math.random()*N)}; }
-    while (snake.some(function(s){ return s.x===food.x && s.y===food.y; }));
-  }
-  function updateHud(){
-    document.getElementById('sn-score').textContent = score;
-    document.getElementById('sn-len').textContent = snake.length;
-  }
-  function draw(){
-    ctx.fillStyle = '#020617'; ctx.fillRect(0,0,400,400);
-    ctx.strokeStyle = 'rgba(74,222,128,0.08)';
-    for(var i=0;i<=N;i++){ ctx.beginPath(); ctx.moveTo(i*CELL,0); ctx.lineTo(i*CELL,400); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0,i*CELL); ctx.lineTo(400,i*CELL); ctx.stroke(); }
-    ctx.fillStyle = '#f5c542'; ctx.shadowColor = '#f5c542'; ctx.shadowBlur = 12;
-    ctx.fillRect(food.x*CELL+3, food.y*CELL+3, CELL-6, CELL-6);
-    ctx.shadowBlur = 0;
-    snake.forEach(function(s, i){
-      ctx.fillStyle = i===0 ? '#4ade80' : '#22c55e';
-      ctx.shadowColor = '#4ade80'; ctx.shadowBlur = i===0 ? 10 : 0;
-      ctx.fillRect(s.x*CELL+1, s.y*CELL+1, CELL-2, CELL-2);
-    });
-    ctx.shadowBlur = 0;
-  }
-  function step(){
-    dir = nextDir;
-    var head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
-    if(head.x < 0 || head.y < 0 || head.x >= N || head.y >= N ||
-       snake.some(function(s){ return s.x===head.x && s.y===head.y; })){
-      stop(); dead = true; draw();
-      ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.fillRect(0,0,400,400);
-      ctx.fillStyle = '#f87171'; ctx.font = 'bold 30px Verdana'; ctx.textAlign = 'center';
-      ctx.fillText('GAME OVER', 200, 185);
-      ctx.fillStyle = '#e8edf7'; ctx.font = '17px Verdana';
-      ctx.fillText('Score: ' + score + ' — press Start to play again', 200, 220);
-      return;
-    }
-    snake.unshift(head);
-    if(head.x === food.x && head.y === food.y){
-      score += 10; placeFood();
-      if(speed > 70){ speed -= 5; restartTimer(); }
-    } else { snake.pop(); }
-    draw(); updateHud();
-  }
-  function restartTimer(){ if(timer){ clearInterval(timer); timer = setInterval(step, speed); } }
-  function start(){ if(timer) return; if(dead || !snake || snake.length === 0) reset(); timer = setInterval(step, speed); }
-  function stop(){ if(timer){ clearInterval(timer); timer = null; } }
-  function setDir(d){
-    if(d==='up' && dir.y !== 1) nextDir = {x:0,y:-1};
-    if(d==='down' && dir.y !== -1) nextDir = {x:0,y:1};
-    if(d==='left' && dir.x !== 1) nextDir = {x:-1,y:0};
-    if(d==='right' && dir.x !== -1) nextDir = {x:1,y:0};
-  }
-  function onKey(e){
-    var map = {ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right'};
-    if(map[e.key]){ e.preventDefault(); setDir(map[e.key]); if(!timer) start(); }
-  }
-  document.addEventListener('keydown', onKey);
-  container.querySelectorAll('.ctl-btn').forEach(function(b){
-    b.addEventListener('click', function(){ setDir(b.getAttribute('data-d')); if(!timer) start(); });
-  });
-  document.getElementById('sn-start').addEventListener('click', start);
-  document.getElementById('sn-reset').addEventListener('click', function(){ stop(); reset(); start(); });
-  reset();
-  playerCleanup = function(){ stop(); document.removeEventListener('keydown', onKey); };
-}
-
-/* ============ GAME 2: Coin Catch ============ */
-function launchCoin(container){
-  container.innerHTML = '<div class="player-box">' +
-    '<div class="score-line">Score: <span id="cc-score">0</span> &nbsp;·&nbsp; Time: <span id="cc-time">30</span>s</div>' +
-    '<canvas class="game" id="cc-canvas" width="480" height="320"></canvas>' +
-    '<div class="ctl-row"><button class="btn btn-primary" id="cc-start">▶ Start</button></div>' +
-    '<p class="muted" style="margin-top:8px;">Move with your mouse or the ◀ ▶ arrow keys. Regular coins = 1 point, gold coins = 5 points.</p></div>';
-  var cv = document.getElementById('cc-canvas'), ctx = cv.getContext('2d');
-  var W = 480, H = 320, paddle = {x: W/2 - 40, w: 80, h: 14};
-  var coins = [], score = 0, running = false, raf = null, startTime = 0, lastSpawn = 0, keys = {};
-  function drawScene(msg){
-    ctx.fillStyle = '#020617'; ctx.fillRect(0,0,W,H);
-    coins.forEach(function(c){
-      ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI*2);
-      ctx.fillStyle = c.gold ? '#f5c542' : '#facc15'; ctx.fill();
-      ctx.strokeStyle = c.gold ? '#b45309' : '#a16207'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = '#713f12'; ctx.font = 'bold ' + (c.r) + 'px Verdana'; ctx.textAlign = 'center';
-      ctx.fillText(c.gold ? '5' : '1', c.x, c.y + c.r/3);
-    });
-    ctx.fillStyle = '#4ade80'; ctx.fillRect(paddle.x, H - 26, paddle.w, paddle.h);
-    ctx.fillStyle = '#16a34a'; ctx.fillRect(paddle.x, H - 26, paddle.w, 4);
-    if(msg){
-      ctx.fillStyle = 'rgba(2,6,23,0.72)'; ctx.fillRect(0,0,W,H);
-      ctx.fillStyle = '#e8edf7'; ctx.font = 'bold 24px Verdana'; ctx.textAlign = 'center';
-      ctx.fillText(msg, W/2, H/2 - 8);
-      ctx.font = '15px Verdana'; ctx.fillStyle = '#9aa7c2';
-      ctx.fillText('Press Start to play', W/2, H/2 + 22);
-    }
-  }
-  function loop(t){
-    if(!running) return;
-    var elapsed = (t - startTime) / 1000;
-    var left = Math.max(0, 30 - Math.floor(elapsed));
-    document.getElementById('cc-time').textContent = left;
-    if(elapsed >= 30){
-      running = false;
-      drawScene('Time\'s up! Final score: ' + score);
-      return;
-    }
-    if(keys.ArrowLeft) paddle.x = Math.max(0, paddle.x - 6);
-    if(keys.ArrowRight) paddle.x = Math.min(W - paddle.w, paddle.x + 6);
-    if(t - lastSpawn > 550){
-      lastSpawn = t;
-      var gold = Math.random() < 0.18;
-      coins.push({x: 20 + Math.random()*(W-40), y: -14, r: gold ? 13 : 11, vy: gold ? 3.4 : 2.2, gold: gold});
-    }
-    coins = coins.filter(function(c){
-      c.y += c.vy;
-      if(c.y + c.r >= H - 26 && c.y < H - 8 && c.x > paddle.x - c.r && c.x < paddle.x + paddle.w + c.r){
-        score += c.gold ? 5 : 1;
-        document.getElementById('cc-score').textContent = score;
-        return false;
-      }
-      return c.y - c.r < H;
-    });
-    drawScene(null);
-    raf = requestAnimationFrame(loop);
-  }
-  function onMouse(e){
-    var rect = cv.getBoundingClientRect();
-    var x = (e.clientX - rect.left) * (W / rect.width);
-    paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w/2));
-  }
-  function onKeyDown(e){ if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ keys[e.key] = true; e.preventDefault(); } }
-  function onKeyUp(e){ keys[e.key] = false; }
-  cv.addEventListener('mousemove', onMouse);
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('keyup', onKeyUp);
-  document.getElementById('cc-start').addEventListener('click', function(){
-    if(raf) cancelAnimationFrame(raf);
-    coins = []; score = 0; paddle.x = W/2 - 40;
-    document.getElementById('cc-score').textContent = '0';
-    document.getElementById('cc-time').textContent = '30';
-    running = true; startTime = performance.now(); lastSpawn = 0;
-    raf = requestAnimationFrame(loop);
-  });
-  drawScene('Catch the falling coins!');
-  playerCleanup = function(){
-    running = false; if(raf) cancelAnimationFrame(raf);
-    cv.removeEventListener('mousemove', onMouse);
-    document.removeEventListener('keydown', onKeyDown);
-    document.removeEventListener('keyup', onKeyUp);
-  };
-}
-
-/* ============ GAME 3: Dragon Clicker ============ */
-function launchDragon(container){
-  container.innerHTML = '<div class="player-box">' +
-    '<div class="score-line">🪙 <span id="dc-coins">0</span> coins &nbsp;·&nbsp; per click: <span id="dc-per">1</span> &nbsp;·&nbsp; auto/sec: <span id="dc-auto">0</span></div>' +
-    '<button class="dragon-btn" id="dc-dragon" title="Click the dragon!">🐉</button>' +
-    '<p class="muted">Click the dragon to earn coins!</p>' +
-    '<div class="shop-row">' +
-      '<button class="btn" id="dc-buy-auto">🤖 Buy Auto-Clicker (<span id="dc-cost-auto">50</span> coins)</button>' +
-      '<button class="btn" id="dc-buy-mult">✖️ Buy Multiplier (<span id="dc-cost-mult">100</span> coins)</button>' +
-    '</div>' +
-    '<p class="muted" id="dc-msg" style="margin-top:10px; min-height:18px;"></p></div>';
-  var coins = 0, perClick = 1, autos = 0, mult = 1;
-  function costAuto(){ return 50 * (autos + 1); }
-  function costMult(){ return 100 * mult; }
-  function hud(){
-    document.getElementById('dc-coins').textContent = coins;
-    document.getElementById('dc-per').textContent = perClick;
-    document.getElementById('dc-auto').textContent = autos * perClick;
-    document.getElementById('dc-cost-auto').textContent = costAuto();
-    document.getElementById('dc-cost-mult').textContent = costMult();
-  }
-  function msg(t){ document.getElementById('dc-msg').textContent = t; }
-  document.getElementById('dc-dragon').addEventListener('click', function(){ coins += perClick; hud(); });
-  document.getElementById('dc-buy-auto').addEventListener('click', function(){
-    if(coins >= costAuto()){ coins -= costAuto(); autos++; msg('Auto-Clicker bought! You now have ' + autos + '.'); }
-    else msg('Not enough coins for an Auto-Clicker yet — keep clicking!');
-    hud();
-  });
-  document.getElementById('dc-buy-mult').addEventListener('click', function(){
-    if(coins >= costMult()){ coins -= costMult(); mult++; perClick = mult; msg('Multiplier upgraded! Each click is now worth ' + perClick + '.'); }
-    else msg('Not enough coins for a Multiplier yet — keep clicking!');
-    hud();
-  });
-  var ticker = setInterval(function(){ if(autos > 0){ coins += autos * perClick; hud(); } }, 1000);
-  hud();
-  playerCleanup = function(){ clearInterval(ticker); };
 }
 </script>
 <script>
